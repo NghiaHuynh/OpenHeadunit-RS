@@ -133,7 +133,7 @@ export function WorkspaceSection({
   onDownloadZip,
   isDownloading,
 }: WorkspaceSectionProps) {
-  const [activePath, setActivePath] = useState<string>('crates/ohu-mazda/src/main.rs');
+  const [activePath, setActivePath] = useState<string>('README.md');
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {

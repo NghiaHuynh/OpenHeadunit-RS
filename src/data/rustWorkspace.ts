@@ -19,6 +19,7 @@ import {
   MAZDA_INSTALL_SCRIPT,
   MAZDA_MAIN_RS,
 } from './rust/mazdaCmu';
+import { buildCompleteReadme } from './rust/readme';
 import {
   CRYPTO_TLS_OPENSSL_RS,
   CRYPTO_TLS_RUSTLS_RS,
@@ -147,27 +148,7 @@ impl AudioRing {
 
   const transportLibRs = `${opts.useRusb ? 'pub mod aoa;\n' : ''}pub mod tcp;\n`;
 
-  const readme = `# OpenHeadunit RS — Bản viết lại lõi bằng Rust
-
-Bộ mã nguồn Cargo workspace hoàn chỉnh thay thế tầng giao thức, mã hóa, USB AOA, ghép mảnh frame và bộ đệm âm thanh của \`andreknieriem/open-headunit\`, đồng thời giữ phần giao diện Android và giải mã phần cứng MediaCodec ở Kotlin.
-
-## Cấu trúc dự án
-
-- \`proto/aap_control.proto\`: Lược đồ Protobuf Android Auto (ServiceDiscovery, Video/Audio config, Ping, Touch).
-- \`crates/ohu-proto\`: Bóc tách & chia mảnh frame AAP zero-copy + mã hóa thông điệp Protobuf + unit test.
-- \`crates/ohu-crypto\`: Lớp mã hóa TLS 1.2 (${opts.tlsBackend === 'openssl' ? 'OpenSSL in-memory BIO' : 'rustls'}).
-- \`crates/ohu-transport\`: ${opts.useRusb ? 'USB AOA 2.0 (rusb + raw fd Android)' : 'Không dùng USB'} và TCP không dây có retry/backoff.
-- \`crates/ohu-media\`: ${opts.useAudioRing ? 'AudioRing lock-free SPSC (ringbuf)' : 'AudioRing cơ bản'}, bộ nhớ đệm SPS/PPS/VPS cho H.264/HEVC và máy trạng thái \`HeadunitSession\`.
-${opts.includeJni ? '- `crates/ohu-jni`: Cầu nối JNI bọc `catch_unwind`, xuất `libohu_jni.so`.\n- `android/NativeCore.kt` & `android/build.gradle.kts.snippet`: Thả thẳng vào kho Android Kotlin.\n' : ''}${opts.includeLinuxCli ? '- `crates/ohu-cli`: Công cụ benchmark tốc độ framing và tạo thử gói cảm ứng.\n' : ''}
-## Chạy nhanh
-
-\`\`\`bash
-chmod +x build.sh
-./build.sh test       # Chạy toàn bộ unit test Rust
-./build.sh bench      # Đo tốc độ ghép mảnh frame H.264 40KB
-./build.sh android    # Biên dịch chéo arm64-v8a / armeabi-v7a / x86_64
-\`\`\`
-`;
+  const readme = buildCompleteReadme(opts);
 
   const files: GeneratedFile[] = [];
 
