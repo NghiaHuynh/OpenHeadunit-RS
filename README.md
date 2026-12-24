@@ -113,7 +113,10 @@ Firmware `59.00.545` đã **khóa thực thi script USB tự động**. Muốn c
 
 > Nếu mục tiêu là **ổn định 100%, cắm vào chạy ngay và không can thiệp bo mạch**, phương án tốt nhất vẫn là nâng cấp cụm **Hub USB CarPlay/Android Auto chính hãng Mazda** kèm cập nhật firmware v70/v74.
 
-### Bước B — Biên dịch chéo & cài đặt an toàn
+### Bước B — Biên dịch chéo ra tệp ELF thật & cài đặt an toàn
+
+- **Không muốn cài toolchain trên máy:** đẩy thư mục `open-headunit-rs` đã giải nén lên GitHub, vào tab **Actions** chạy **Build Mazda Connect ELF (ARMv7)** (`.github/workflows/build-mazda.yml`) rồi tải artifact **`ohu-mazda-armv7-elf`**.
+- **Biên dịch trên máy tính (Linux/WSL2):**
 
 ```bash
 chmod +x mazda/build-mazda-cmu.sh mazda/install-cmu.sh

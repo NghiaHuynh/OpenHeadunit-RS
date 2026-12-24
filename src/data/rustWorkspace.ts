@@ -9,6 +9,7 @@ import {
   KOTLIN_RESILIENT_DECODER,
 } from './rust/androidCli';
 import {
+  GITHUB_WORKFLOW_MAZDA_YML,
   MAZDA_ALSA_SINK_RS,
   MAZDA_BUILD_SCRIPT,
   MAZDA_CARGO_TOML,
@@ -48,7 +49,7 @@ export interface WorkspaceOptions {
   includeLinuxCli: boolean;
 }
 
-export type FileLanguage = 'toml' | 'rust' | 'markdown' | 'kotlin' | 'proto' | 'bash';
+export type FileLanguage = 'toml' | 'rust' | 'markdown' | 'kotlin' | 'proto' | 'bash' | 'yaml';
 
 export interface GeneratedFile {
   path: string;
@@ -234,6 +235,15 @@ impl AudioRing {
         summary: 'Hướng dẫn riêng cho firmware 59.00.545 4A N: so sánh phương án hub chính hãng và UART/SSH + Rust.',
         replaces: 'Hướng dẫn Android không áp dụng cho Mazda Connect',
         content: MAZDA_GUIDE_MD,
+      },
+      {
+        path: '.github/workflows/build-mazda.yml',
+        label: 'build-mazda.yml (CI)',
+        group: 'mazda',
+        language: 'yaml',
+        summary: 'GitHub Actions tự động biên dịch chéo & kiểm tra định dạng ARMv7 ELF, xuất artifact ohu-mazda-armv7-elf.',
+        replaces: 'Phải tự cài toolchain arm-linux-gnueabihf-gcc trên máy cá nhân',
+        content: GITHUB_WORKFLOW_MAZDA_YML,
       }
     );
   }

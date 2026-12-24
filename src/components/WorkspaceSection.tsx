@@ -84,9 +84,22 @@ function renderHighlightedLine(line: string, lang: FileLanguage): ReactNode {
     return <span className="text-[#E2E8F0]">{line}</span>;
   }
 
-  if (lang === 'bash') {
+  if (lang === 'bash' || lang === 'yaml') {
     if (trimmed.startsWith('#')) {
       return <span className="text-[#64748B] italic">{line}</span>;
+    }
+    if (lang === 'yaml') {
+      const colonIdx = line.indexOf(':');
+      if (colonIdx > 0 && !trimmed.startsWith('-')) {
+        return (
+          <>
+            <span className="text-[#93C5FD]">{line.slice(0, colonIdx)}</span>
+            <span className="text-[#94A3B8]">:</span>
+            <span className="text-[#A7F3D0]">{line.slice(colonIdx + 1)}</span>
+          </>
+        );
+      }
+      return <span className="text-[#E2E8F0]">{line}</span>;
     }
     return highlightWithKeywords(
       line,

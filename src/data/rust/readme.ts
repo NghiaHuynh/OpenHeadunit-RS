@@ -103,7 +103,13 @@ Firmware \`59.00.545\` đã **khóa thực thi script USB tự động**. Muốn
 
 > Nếu mục tiêu của bạn là **ổn định 100%, cắm vào chạy ngay và không can thiệp bo mạch**, phương án tốt nhất vẫn là nâng cấp cụm **Hub USB CarPlay/Android Auto chính hãng Mazda** kèm cập nhật firmware v70/v74.
 
-### Bước B — Biên dịch chéo binary Rust ARMv7
+### Bước B — Biên dịch chéo binary Rust ARMv7 (chọn 1 trong 2 cách)
+
+- **Cách 1 — Tự động qua GitHub Actions (khuyên dùng, không cần cài toolchain):**
+  1. Đẩy thư mục \`open-headunit-rs\` đã giải nén lên 1 repository GitHub.
+  2. Vào tab **Actions** → chạy workflow **Build Mazda Connect ELF (ARMv7)** (\`.github/workflows/build-mazda.yml\`).
+  3. Tải artifact **\`ohu-mazda-armv7-elf\`** — bên trong là tệp thực thi Linux ARMv7 ELF thật (\`ohu-mazda\`) đã kiểm chứng bằng \`file\` và kèm \`sha256sum\`.
+- **Cách 2 — Biên dịch cục bộ trên Linux/WSL2:**
 
 \`\`\`bash
 chmod +x mazda/build-mazda-cmu.sh mazda/install-cmu.sh
