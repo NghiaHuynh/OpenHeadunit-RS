@@ -1,0 +1,6 @@
+{
+  "name": "OpenHeadunit RS",
+  "description": "Phân tích kỹ thuật, kiến trúc lai và mã nguồn khung Rust Cargo workspace để viết lại lõi giao thức của andreknieriem/open-headunit.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
