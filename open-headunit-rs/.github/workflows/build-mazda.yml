@@ -1,0 +1,75 @@
+name: Build Mazda Connect ELF (ARMv7)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-host:
+    name: Run Rust Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install protoc & OpenSSL deps
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler pkg-config libssl-dev perl make
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run workspace tests
+        run: cargo test -p ohu-proto -p ohu-crypto -p ohu-media
+
+  build-mazda-elf:
+    name: Cross-compile ohu-mazda (armv7 ELF)
+    runs-on: ubuntu-latest
+    needs: test-host
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install ARMv7 cross toolchain & protoc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            protobuf-compiler \
+            gcc-arm-linux-gnueabihf \
+            g++-arm-linux-gnueabihf \
+            libc6-dev-armhf-cross \
+            pkg-config \
+            perl \
+            make
+
+      - name: Setup Rust ARMv7 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-gnueabihf
+
+      - name: Build release ELF for NXP i.MX6 (Cortex-A9 + NEON)
+        env:
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
+          CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
+          CXX_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-g++
+          AR_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-ar
+          RUSTFLAGS: "-C target-cpu=cortex-a9 -C target-feature=+neon -C link-arg=-s"
+        run: cargo build --release --target armv7-unknown-linux-gnueabihf -p ohu-mazda
+
+      - name: Verify real ARMv7 ELF binary
+        run: |
+          BIN="target/armv7-unknown-linux-gnueabihf/release/ohu-mazda"
+          ls -lh "$BIN"
+          file "$BIN"
+          sha256sum "$BIN" > "$BIN.sha256"
+
+      - name: Upload ohu-mazda ELF artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ohu-mazda-armv7-elf
+          path: |
+            target/armv7-unknown-linux-gnueabihf/release/ohu-mazda
+            target/armv7-unknown-linux-gnueabihf/release/ohu-mazda.sha256
+          if-no-files-found: error

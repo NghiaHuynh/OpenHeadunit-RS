@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ohu-proto",
+    "crates/ohu-crypto",
+    "crates/ohu-transport",
+    "crates/ohu-media",
+    "crates/ohu-mazda",
+    "crates/ohu-jni",
+    "crates/ohu-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+rust-version = "1.80"
+
+[workspace.dependencies]
+bytes = "1.7"
+thiserror = "2.0"
+tokio = { version = "1.40", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
+prost = "0.13"
+prost-build = "0.13"
+openssl = { version = "0.10", features = ["vendored"] }
+rusb = "0.9"
+ringbuf = "0.4"
+jni = "0.21"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

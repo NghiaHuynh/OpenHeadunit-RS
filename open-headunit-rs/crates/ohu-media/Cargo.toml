@@ -1,0 +1,11 @@
+[package]
+name = "ohu-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bytes.workspace = true
+ohu-proto = { path = "../ohu-proto" }
+prost.workspace = true
+ringbuf.workspace = true

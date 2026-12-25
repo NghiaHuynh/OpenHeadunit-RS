@@ -1,0 +1,14 @@
+[package]
+name = "ohu-jni"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+bytes.workspace = true
+jni.workspace = true
+ohu-media = { path = "../ohu-media" }
+ohu-proto = { path = "../ohu-proto" }

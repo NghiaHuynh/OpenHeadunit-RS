@@ -1,0 +1,10 @@
+[package]
+name = "ohu-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bytes.workspace = true
+ohu-media = { path = "../ohu-media" }
+ohu-proto = { path = "../ohu-proto" }

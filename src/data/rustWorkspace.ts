@@ -147,7 +147,7 @@ impl AudioRing {
 }
 `;
 
-  const transportLibRs = `${opts.useRusb ? 'pub mod aoa;\n' : ''}pub mod tcp;\n`;
+  const transportLibRs = `${opts.useRusb ? '#[cfg(feature = "usb")]\npub mod aoa;\n' : ''}pub mod tcp;\n`;
 
   const readme = buildCompleteReadme(opts);
 
@@ -356,9 +356,9 @@ impl AudioRing {
       label: 'ohu-transport/Cargo.toml',
       group: 'core',
       language: 'toml',
-      summary: 'Phụ thuộc async TCP (tokio) và tùy chọn USB AOA (rusb).',
+      summary: 'Phụ thuộc async TCP (tokio) và feature usb (rusb tùy chọn để không vướng libusb khi cross-compile ARMv7).',
       replaces: 'Liên kết libusb C',
-      content: `[package]\nname = "ohu-transport"\nversion.workspace = true\nedition.workspace = true\nlicense.workspace = true\n\n[dependencies]\nbytes.workspace = true\nthiserror.workspace = true\ntokio.workspace = true\n${opts.useRusb ? 'rusb.workspace = true\n' : ''}`,
+      content: `[package]\nname = "ohu-transport"\nversion.workspace = true\nedition.workspace = true\nlicense.workspace = true\n\n[features]\ndefault = []\n${opts.useRusb ? 'usb = ["dep:rusb"]\n' : ''}\n[dependencies]\nbytes.workspace = true\nthiserror.workspace = true\ntokio.workspace = true\n${opts.useRusb ? 'rusb = { workspace = true, optional = true }\n' : ''}`,
     },
     {
       path: 'crates/ohu-transport/src/lib.rs',

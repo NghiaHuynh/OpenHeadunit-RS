@@ -1,0 +1,17 @@
+// Thêm vào app/build.gradle.kts của andreknieriem/open-headunit
+// Yêu cầu: đã cài Rust toolchain + cargo-ndk + Android NDK.
+
+val buildRustCore by tasks.registering(Exec::class) {
+    workingDir = file("../open-headunit-rs")
+    commandLine(
+        "cargo", "ndk",
+        "-t", "arm64-v8a",
+        "-t", "armeabi-v7a",
+        "-o", file("src/main/jniLibs").absolutePath,
+        "build", "--release", "-p", "ohu-jni"
+    )
+}
+
+tasks.named("preBuild") {
+    dependsOn(buildRustCore)
+}
