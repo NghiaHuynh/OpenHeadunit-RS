@@ -221,9 +221,10 @@ impl FrameAssembler {
         let Some(entry) = self.channels.get_mut(&frame.channel) else {
             return Err(CodecError::MissingFirstFragment(frame.channel));
         };
-        if entry.buf.len() + frame.payload.len() > MAX_PAYLOAD_LEN {
+        let new_len = entry.buf.len() + frame.payload.len();
+        if new_len > MAX_PAYLOAD_LEN {
             self.channels.remove(&frame.channel);
-            return Err(CodecError::PayloadTooLarge(entry.buf.len() + frame.payload.len()));
+            return Err(CodecError::PayloadTooLarge(new_len));
         }
         entry.buf.extend_from_slice(&frame.payload);
 
