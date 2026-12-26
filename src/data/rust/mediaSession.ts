@@ -306,7 +306,7 @@ fn ensure_annex_b_start_code(data: Bytes) -> Bytes {
 }
 
 /// Duyệt từng NAL trong gói Annex-B không cấp phát heap (0 Vec alloc mỗi khung hình).
-pub fn for_each_annex_b_nal(data: &[u8], mut on_nal: impl FnMut(&[u8])) {
+pub fn for_each_annex_b_nal<'a>(data: &'a [u8], mut on_nal: impl FnMut(&'a [u8])) {
     let mut current_start: Option<usize> = None;
     let mut i = 0usize;
     while i + 3 <= data.len() {
