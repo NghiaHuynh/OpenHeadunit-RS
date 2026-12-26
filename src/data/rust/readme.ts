@@ -8,12 +8,14 @@ export function buildCompleteReadme(opts: WorkspaceOptions): string {
 
   return `# OpenHeadunit RS
 
+## About
+
 Bản viết lại lõi giao thức **Android Auto (AAP)** bằng **Rust** lấy cảm hứng từ [andreknieriem/open-headunit](https://github.com/andreknieriem/open-headunit), tối ưu cho hai mục tiêu phần cứng khác nhau:
 
-1. **Mazda Connect CMU150 (Linux nhúng, firmware \`59.00.545 4A N\`):** Chạy binary Rust thuần **ARMv7** (\`armv7-unknown-linux-gnueabihf\`), không JVM/Android, RAM ~1 GB, màn hình **800×480@60**, giải mã phần cứng H.264 qua **GStreamer i.MX6 VPU** và xuất âm thanh qua **ALSA**.
+1. **Mazda Connect CMU150 (Linux nhúng, firmware \`59.00.545 4A N\`):** Chạy binary Rust thuần **ARMv7** (\`armv7-unknown-linux-gnueabihf\`), không JVM/Android, RAM ~1 GB, màn hình **800×480@60**, giải mã phần cứng H.264 qua **GStreamer i.MX6 VPU**, xuất âm thanh **ALSA** (64/16/32 ms) và quản lý an toàn **layer hiển thị JCI**.
 2. **Đầu / Tablet Android:** Kiến trúc lai **Rust Core (\`libohu_jni.so\`) + vỏ Kotlin mỏng**, giữ giao diện, quyền hệ thống và **MediaCodec** phần cứng, bổ sung cơ chế **tự phục hồi màn hình đen VPU 3 tầng** và bộ tối ưu **Zero-Copy / 60Hz lock** cho tablet Android 11–15.
 
-> **Trạng thái thực tế:** Toàn bộ cấu trúc Cargo workspace, lược đồ Protobuf, framing AAP zero-copy, cổng lọc SPS/PPS + IDR, vòng đệm âm thanh lock-free, cầu nối JNI/Kotlin, module \`ohu-mazda\` (handshake, GStreamer, ALSA, evdev) và script build đã được viết sẵn. Tuy nhiên, đây là **mã nguồn cần biên dịch và kiểm thử trên máy tính / xe thật** — chưa phải gói cài đặt bấm chạy ngay cho Mazda Connect \`59.00.545 4A N\`.
+> **Trạng thái thực tế:** Toàn bộ Cargo workspace, Protobuf, framing AAP zero-copy, cổng SPS/PPS + IDR không alloc, vòng đệm âm thanh lock-free, cầu nối JNI/Kotlin và daemon \`ohu-mazda\` đã sẵn sàng để biên dịch (kèm GitHub Actions). Việc kiểm chứng trên xe thật Mazda Connect \`59.00.545 4A N\` vẫn cần thực hiện trực tiếp bằng \`--check\`.
 
 ---
 
@@ -45,10 +47,11 @@ open-headunit-rs/
 │   ├── ohu-transport/                 # ${opts.useRusb ? 'USB AOA 2.0 (rusb + raw fd Android)' : 'Tắt rusb'} & TCP 5277 (TCP_NODELAY + retry)
 │   ├── ohu-media/                     # ${opts.useAudioRing ? 'AudioRing lock-free SPSC (ringbuf)' : 'VecDeque cơ bản'}, SPS/PPS/IDR gate, HeadunitSession${opts.includeMazdaCmu ? `
 │   ├── ohu-mazda/                     # Binary Linux ARMv7 cho Mazda Connect CMU150
-│   │   ├── src/main.rs                # Vòng lặp tokio 1 luồng (tiết kiệm RAM 1 GB)
+│   │   ├── src/main.rs                # Vòng lặp tokio::select! 1 luồng + dọn dẹp Ctrl+C
 │   │   ├── src/handshake.rs           # Version -> TLS -> Auth -> ServiceDiscovery (800×480@60)
-│   │   ├── src/gst_sink.rs            # Tự dò imxvpudec/vpudec + restart pipe khi đứt
-│   │   ├── src/alsa_sink.rs           # Xuất PCM 48kHz stereo qua aplay (buffer 45ms)
+│   │   ├── src/gst_sink.rs            # imxvpudec/vpudec, pipe 256 KiB, IoSlice SPS/PPS, rate-limit
+│   │   ├── src/alsa_sink.rs           # ALSA aplay 64ms/16ms/32ms prefill + auto-restart
+│   │   ├── src/jci_layer.rs           # Chẩn đoán fb0/fb1 + mxcfb alpha/colorkey RAII guard
 │   │   └── src/input_evdev.rs         # Cảm ứng 800×480 & núm xoay Commander Knob` : ''}${opts.includeJni ? `
 │   ├── ohu-jni/                       # Cầu nối JNI an toàn (catch_unwind, DirectByteBuffer)` : ''}${opts.includeLinuxCli ? `
 │   └── ohu-cli/                       # Benchmark tốc độ framing & xuất hex TouchEvent` : ''}
@@ -108,7 +111,7 @@ Firmware \`59.00.545\` đã **khóa thực thi script USB tự động**. Muốn
 - **Cách 1 — Tự động qua GitHub Actions (khuyên dùng, không cần cài toolchain):**
   1. Đẩy thư mục \`open-headunit-rs\` đã giải nén lên 1 repository GitHub.
   2. Vào tab **Actions** → chạy workflow **Build Mazda Connect ELF (ARMv7)** (\`.github/workflows/build-mazda.yml\`).
-  3. Tải artifact **\`ohu-mazda-armv7-elf\`** — bên trong là tệp thực thi Linux ARMv7 ELF thật (\`ohu-mazda\`) đã kiểm chứng bằng \`file\` và kèm \`sha256sum\`.
+  3. Tải artifact **\`ohu-mazda-armv7-elf.zip\`**, **giải nén ra** và lấy đúng tệp không đuôi **\`ohu-mazda\`** (ELF ARMv7 thật kèm \`sha256sum\`).
 - **Cách 2 — Biên dịch cục bộ trên Linux/WSL2:**
 
 \`\`\`bash
