@@ -36,6 +36,7 @@ pub struct HeadunitSession {
     pub video_cache: CodecConfigCache,
     pub codec: VideoCodec,
     pending_video: VecDeque<VideoPacket>,
+    queue_video: bool,
     last_sent_csd: bool,
     tx_scratch: BytesMut,
 }
@@ -45,14 +46,31 @@ impl HeadunitSession {
         Self {
             state: SessionState::Idle,
             assembler: FrameAssembler::default(),
-            audio_media: AudioRing::for_format(AudioFormat::MEDIA_48K_STEREO, 140, 30),
+            audio_media: AudioRing::for_format(AudioFormat::MEDIA_48K_STEREO, 140, 32),
             audio_guidance: AudioRing::for_format(AudioFormat::GUIDANCE_16K_MONO, 120, 20),
             video_cache: CodecConfigCache::new(),
             codec,
             pending_video: VecDeque::with_capacity(16),
+            queue_video: true,
             last_sent_csd: false,
             tx_scratch: BytesMut::with_capacity(32 * 1024),
         }
+    }
+
+    /// Tắt hàng đợi pending_video cho daemon stream thẳng (như ohu-mazda) để tránh clone & giữ khung hình thừa.
+    pub fn set_queue_video(&mut self, enabled: bool) {
+        self.queue_video = enabled;
+        if !enabled {
+            self.pending_video.clear();
+        }
+    }
+
+    pub fn cached_sps(&self) -> Option<&[u8]> {
+        self.video_cache.sps.as_deref()
+    }
+
+    pub fn cached_pps(&self) -> Option<&[u8]> {
+        self.video_cache.pps.as_deref()
     }
 
     /// Gọi ngay khi Android bắn surfaceDestroyed / surfaceCreated (ví dụ thoát camera lùi).
@@ -80,19 +98,20 @@ impl HeadunitSession {
         self.pending_video.pop_front()
     }
 
-    /// Đưa từng raw frame đã giải mã từ transport vào phiên.
-    pub fn handle_raw_frame(
+    /// Đưa từng raw frame đã giải mã từ transport vào phiên (tái sử dụng buffer `actions` để tránh cấp phát mỗi frame).
+    pub fn handle_raw_frame_into(
         &mut self,
         raw: ohu_proto::RawFrame,
-    ) -> Result<Vec<OutboundAction>, ohu_proto::CodecError> {
-        let mut actions = Vec::new();
+        actions: &mut Vec<OutboundAction>,
+    ) -> Result<(), ohu_proto::CodecError> {
+        actions.clear();
         let Some((ch, _flags, payload)) = self.assembler.push(raw)? else {
-            return Ok(actions);
+            return Ok(());
         };
 
         match ch {
-            channel::CONTROL => self.handle_control(&payload, &mut actions),
-            channel::VIDEO => self.handle_video(payload, &mut actions),
+            channel::CONTROL => self.handle_control(&payload, actions),
+            channel::VIDEO => self.handle_video(payload, actions),
             channel::AUDIO_MEDIA => {
                 if let Some((_id, body)) = split_message_id(&payload) {
                     let pcm = if body.len() > 8 { &body[8..] } else { body };
@@ -108,6 +127,16 @@ impl HeadunitSession {
             _ => {}
         }
 
+        Ok(())
+    }
+
+    /// Đưa từng raw frame đã giải mã từ transport vào phiên (tương thích caller cũ như ohu-jni).
+    pub fn handle_raw_frame(
+        &mut self,
+        raw: ohu_proto::RawFrame,
+    ) -> Result<Vec<OutboundAction>, ohu_proto::CodecError> {
+        let mut actions = Vec::new();
+        self.handle_raw_frame_into(raw, &mut actions)?;
         Ok(actions)
     }
 
@@ -156,14 +185,16 @@ impl HeadunitSession {
                     actions.push(OutboundAction::CodecConfigReady { sps, pps });
                 }
             }
-            // Giữ hàng đợi nhỏ để ưu tiên độ trễ thấp khi VPU chậm tạm thời.
-            if self.pending_video.len() >= 12 {
-                self.pending_video.clear();
-                self.video_cache.reset_for_surface_recreate();
-                actions.push(OutboundAction::SendWireBytes(self.build_video_focus_request()));
-                return;
+            if self.queue_video {
+                // Giữ hàng đợi nhỏ để ưu tiên độ trễ thấp khi VPU chậm tạm thời.
+                if self.pending_video.len() >= 12 {
+                    self.pending_video.clear();
+                    self.video_cache.reset_for_surface_recreate();
+                    actions.push(OutboundAction::SendWireBytes(self.build_video_focus_request()));
+                    return;
+                }
+                self.pending_video.push_back(pkt.clone());
             }
-            self.pending_video.push_back(pkt.clone());
             actions.push(OutboundAction::VideoFrame(pkt));
         }
     }

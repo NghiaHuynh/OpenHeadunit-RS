@@ -56,9 +56,9 @@ impl CodecConfigCache {
         let mut is_config = false;
         let mut is_keyframe = false;
 
-        for nal in split_annex_b_nals(&normalized) {
+        for_each_annex_b_nal(&normalized, |nal| {
             if nal.is_empty() {
-                continue;
+                return;
             }
             match codec {
                 VideoCodec::H264 => match nal[0] & 0x1F {
@@ -90,7 +90,7 @@ impl CodecConfigCache {
                     _ => {}
                 },
             }
-        }
+        });
 
         self.frames_received += 1;
         if is_keyframe {
@@ -122,16 +122,16 @@ impl CodecConfigCache {
             VideoCodec::H264 => classify_h264(&normalized),
             VideoCodec::Hevc => classify_hevc(&normalized),
         };
-        if is_config {
-            for nal in split_annex_b_nals(&normalized) {
-                if codec == VideoCodec::H264 && !nal.is_empty() {
+        if is_config && codec == VideoCodec::H264 {
+            for_each_annex_b_nal(&normalized, |nal| {
+                if !nal.is_empty() {
                     match nal[0] & 0x1F {
                         7 => self.sps = Some(with_start_code(nal)),
                         8 => self.pps = Some(with_start_code(nal)),
                         _ => {}
                     }
                 }
-            }
+            });
         }
         if is_keyframe {
             self.keyframes_received += 1;
@@ -162,30 +162,38 @@ fn ensure_annex_b_start_code(data: Bytes) -> Bytes {
     }
 }
 
-/// Tách một gói Annex-B có thể chứa ghép SPS + PPS + IDR thành từng NAL riêng.
-pub fn split_annex_b_nals(data: &[u8]) -> Vec<&[u8]> {
-    let mut offsets: Vec<(usize, usize)> = Vec::new();
+/// Duyệt từng NAL trong gói Annex-B không cấp phát heap (0 Vec alloc mỗi khung hình).
+pub fn for_each_annex_b_nal(data: &[u8], mut on_nal: impl FnMut(&[u8])) {
+    let mut current_start: Option<usize> = None;
     let mut i = 0usize;
     while i + 3 <= data.len() {
-        if i + 4 <= data.len() && data[i..i + 4] == [0, 0, 0, 1] {
-            offsets.push((i, 4));
-            i += 4;
+        let sc_len = if i + 4 <= data.len() && data[i..i + 4] == [0, 0, 0, 1] {
+            4
         } else if data[i..i + 3] == [0, 0, 1] {
-            offsets.push((i, 3));
-            i += 3;
+            3
         } else {
             i += 1;
+            continue;
+        };
+        if let Some(start) = current_start {
+            if start < i {
+                on_nal(&data[start..i]);
+            }
+        }
+        current_start = Some(i + sc_len);
+        i += sc_len;
+    }
+    if let Some(start) = current_start {
+        if start < data.len() {
+            on_nal(&data[start..]);
         }
     }
-    let mut out = Vec::with_capacity(offsets.len());
-    for idx in 0..offsets.len() {
-        let (pos, sc_len) = offsets[idx];
-        let start = pos + sc_len;
-        let end = offsets.get(idx + 1).map(|(p, _)| *p).unwrap_or(data.len());
-        if start < end {
-            out.push(&data[start..end]);
-        }
-    }
+}
+
+/// Tách một gói Annex-B có thể chứa ghép SPS + PPS + IDR thành từng NAL riêng.
+pub fn split_annex_b_nals(data: &[u8]) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    for_each_annex_b_nal(data, |nal| out.push(nal));
     out
 }
 

@@ -92,6 +92,23 @@ impl AudioRing {
         read
     }
 
+    pub fn occupied_len(&self) -> usize {
+        self.consumer.occupied_len()
+    }
+
+    pub fn is_primed(&self) -> bool {
+        self.primed
+    }
+
+    /// Đọc đúng đủ 1 period PCM (không chèn byte 0 giả khi chưa đủ mẫu),
+    /// giúp ALSA aplay nhận luồng nhịp đều và tránh tiếng click/lẹt xẹt.
+    pub fn pop_exact(&mut self, out: &mut [u8]) -> usize {
+        if !self.primed || self.consumer.occupied_len() < out.len() {
+            return 0;
+        }
+        self.consumer.pop_slice(out)
+    }
+
     pub fn fill_ratio(&self) -> f32 {
         if self.capacity == 0 {
             return 0.0;
@@ -182,9 +199,9 @@ impl CodecConfigCache {
         let mut is_config = false;
         let mut is_keyframe = false;
 
-        for nal in split_annex_b_nals(&normalized) {
+        for_each_annex_b_nal(&normalized, |nal| {
             if nal.is_empty() {
-                continue;
+                return;
             }
             match codec {
                 VideoCodec::H264 => match nal[0] & 0x1F {
@@ -216,7 +233,7 @@ impl CodecConfigCache {
                     _ => {}
                 },
             }
-        }
+        });
 
         self.frames_received += 1;
         if is_keyframe {
@@ -248,16 +265,16 @@ impl CodecConfigCache {
             VideoCodec::H264 => classify_h264(&normalized),
             VideoCodec::Hevc => classify_hevc(&normalized),
         };
-        if is_config {
-            for nal in split_annex_b_nals(&normalized) {
-                if codec == VideoCodec::H264 && !nal.is_empty() {
+        if is_config && codec == VideoCodec::H264 {
+            for_each_annex_b_nal(&normalized, |nal| {
+                if !nal.is_empty() {
                     match nal[0] & 0x1F {
                         7 => self.sps = Some(with_start_code(nal)),
                         8 => self.pps = Some(with_start_code(nal)),
                         _ => {}
                     }
                 }
-            }
+            });
         }
         if is_keyframe {
             self.keyframes_received += 1;
@@ -288,30 +305,38 @@ fn ensure_annex_b_start_code(data: Bytes) -> Bytes {
     }
 }
 
-/// Tách một gói Annex-B có thể chứa ghép SPS + PPS + IDR thành từng NAL riêng.
-pub fn split_annex_b_nals(data: &[u8]) -> Vec<&[u8]> {
-    let mut offsets: Vec<(usize, usize)> = Vec::new();
+/// Duyệt từng NAL trong gói Annex-B không cấp phát heap (0 Vec alloc mỗi khung hình).
+pub fn for_each_annex_b_nal(data: &[u8], mut on_nal: impl FnMut(&[u8])) {
+    let mut current_start: Option<usize> = None;
     let mut i = 0usize;
     while i + 3 <= data.len() {
-        if i + 4 <= data.len() && data[i..i + 4] == [0, 0, 0, 1] {
-            offsets.push((i, 4));
-            i += 4;
+        let sc_len = if i + 4 <= data.len() && data[i..i + 4] == [0, 0, 0, 1] {
+            4
         } else if data[i..i + 3] == [0, 0, 1] {
-            offsets.push((i, 3));
-            i += 3;
+            3
         } else {
             i += 1;
+            continue;
+        };
+        if let Some(start) = current_start {
+            if start < i {
+                on_nal(&data[start..i]);
+            }
+        }
+        current_start = Some(i + sc_len);
+        i += sc_len;
+    }
+    if let Some(start) = current_start {
+        if start < data.len() {
+            on_nal(&data[start..]);
         }
     }
-    let mut out = Vec::with_capacity(offsets.len());
-    for idx in 0..offsets.len() {
-        let (pos, sc_len) = offsets[idx];
-        let start = pos + sc_len;
-        let end = offsets.get(idx + 1).map(|(p, _)| *p).unwrap_or(data.len());
-        if start < end {
-            out.push(&data[start..end]);
-        }
-    }
+}
+
+/// Tách một gói Annex-B có thể chứa ghép SPS + PPS + IDR thành từng NAL riêng.
+pub fn split_annex_b_nals(data: &[u8]) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    for_each_annex_b_nal(data, |nal| out.push(nal));
     out
 }
 
@@ -413,6 +438,7 @@ pub struct HeadunitSession {
     pub video_cache: CodecConfigCache,
     pub codec: VideoCodec,
     pending_video: VecDeque<VideoPacket>,
+    queue_video: bool,
     last_sent_csd: bool,
     tx_scratch: BytesMut,
 }
@@ -422,14 +448,31 @@ impl HeadunitSession {
         Self {
             state: SessionState::Idle,
             assembler: FrameAssembler::default(),
-            audio_media: AudioRing::for_format(AudioFormat::MEDIA_48K_STEREO, 140, 30),
+            audio_media: AudioRing::for_format(AudioFormat::MEDIA_48K_STEREO, 140, 32),
             audio_guidance: AudioRing::for_format(AudioFormat::GUIDANCE_16K_MONO, 120, 20),
             video_cache: CodecConfigCache::new(),
             codec,
             pending_video: VecDeque::with_capacity(16),
+            queue_video: true,
             last_sent_csd: false,
             tx_scratch: BytesMut::with_capacity(32 * 1024),
         }
+    }
+
+    /// Tắt hàng đợi pending_video cho daemon stream thẳng (như ohu-mazda) để tránh clone & giữ khung hình thừa.
+    pub fn set_queue_video(&mut self, enabled: bool) {
+        self.queue_video = enabled;
+        if !enabled {
+            self.pending_video.clear();
+        }
+    }
+
+    pub fn cached_sps(&self) -> Option<&[u8]> {
+        self.video_cache.sps.as_deref()
+    }
+
+    pub fn cached_pps(&self) -> Option<&[u8]> {
+        self.video_cache.pps.as_deref()
     }
 
     /// Gọi ngay khi Android bắn surfaceDestroyed / surfaceCreated (ví dụ thoát camera lùi).
@@ -457,19 +500,20 @@ impl HeadunitSession {
         self.pending_video.pop_front()
     }
 
-    /// Đưa từng raw frame đã giải mã từ transport vào phiên.
-    pub fn handle_raw_frame(
+    /// Đưa từng raw frame đã giải mã từ transport vào phiên (tái sử dụng buffer \`actions\` để tránh cấp phát mỗi frame).
+    pub fn handle_raw_frame_into(
         &mut self,
         raw: ohu_proto::RawFrame,
-    ) -> Result<Vec<OutboundAction>, ohu_proto::CodecError> {
-        let mut actions = Vec::new();
+        actions: &mut Vec<OutboundAction>,
+    ) -> Result<(), ohu_proto::CodecError> {
+        actions.clear();
         let Some((ch, _flags, payload)) = self.assembler.push(raw)? else {
-            return Ok(actions);
+            return Ok(());
         };
 
         match ch {
-            channel::CONTROL => self.handle_control(&payload, &mut actions),
-            channel::VIDEO => self.handle_video(payload, &mut actions),
+            channel::CONTROL => self.handle_control(&payload, actions),
+            channel::VIDEO => self.handle_video(payload, actions),
             channel::AUDIO_MEDIA => {
                 if let Some((_id, body)) = split_message_id(&payload) {
                     let pcm = if body.len() > 8 { &body[8..] } else { body };
@@ -485,6 +529,16 @@ impl HeadunitSession {
             _ => {}
         }
 
+        Ok(())
+    }
+
+    /// Đưa từng raw frame đã giải mã từ transport vào phiên (tương thích caller cũ như ohu-jni).
+    pub fn handle_raw_frame(
+        &mut self,
+        raw: ohu_proto::RawFrame,
+    ) -> Result<Vec<OutboundAction>, ohu_proto::CodecError> {
+        let mut actions = Vec::new();
+        self.handle_raw_frame_into(raw, &mut actions)?;
         Ok(actions)
     }
 
@@ -533,14 +587,16 @@ impl HeadunitSession {
                     actions.push(OutboundAction::CodecConfigReady { sps, pps });
                 }
             }
-            // Giữ hàng đợi nhỏ để ưu tiên độ trễ thấp khi VPU chậm tạm thời.
-            if self.pending_video.len() >= 12 {
-                self.pending_video.clear();
-                self.video_cache.reset_for_surface_recreate();
-                actions.push(OutboundAction::SendWireBytes(self.build_video_focus_request()));
-                return;
+            if self.queue_video {
+                // Giữ hàng đợi nhỏ để ưu tiên độ trễ thấp khi VPU chậm tạm thời.
+                if self.pending_video.len() >= 12 {
+                    self.pending_video.clear();
+                    self.video_cache.reset_for_surface_recreate();
+                    actions.push(OutboundAction::SendWireBytes(self.build_video_focus_request()));
+                    return;
+                }
+                self.pending_video.push_back(pkt.clone());
             }
-            self.pending_video.push_back(pkt.clone());
             actions.push(OutboundAction::VideoFrame(pkt));
         }
     }

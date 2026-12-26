@@ -18,6 +18,7 @@ import {
   MAZDA_HANDSHAKE_RS,
   MAZDA_INPUT_EVDEV_RS,
   MAZDA_INSTALL_SCRIPT,
+  MAZDA_JCI_LAYER_RS,
   MAZDA_MAIN_RS,
 } from './rust/mazdaCmu';
 import { buildCompleteReadme } from './rust/readme';
@@ -87,7 +88,7 @@ rust-version = "1.80"
 [workspace.dependencies]
 bytes = "1.7"
 thiserror = "2.0"
-tokio = { version = "1.40", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
+tokio = { version = "1.40", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros", "signal"] }
 prost = "0.13"
 prost-build = "0.13"
 ${
@@ -144,6 +145,16 @@ impl AudioRing {
         if n < out.len() { out[n..].fill(0); }
         n
     }
+    pub fn occupied_len(&self) -> usize { self.buf.len() }
+    pub fn is_primed(&self) -> bool { !self.buf.is_empty() }
+    pub fn pop_exact(&mut self, out: &mut [u8]) -> usize {
+        if self.buf.len() < out.len() { return 0; }
+        for slot in out.iter_mut() {
+            *slot = self.buf.pop_front().unwrap_or(0);
+        }
+        out.len()
+    }
+    pub fn clear(&mut self) { self.buf.clear(); }
 }
 `;
 
@@ -169,7 +180,7 @@ impl AudioRing {
         label: 'ohu-mazda/src/main.rs',
         group: 'mazda',
         language: 'rust',
-        summary: 'Vòng lặp sự kiện tokio 1 luồng nối TCP, TLS, Handshake, GStreamer VPU và ALSA.',
+        summary: 'Vòng lặp tokio::select! 1 luồng nối TCP zero-clone H.264, VPU pipe, tick ALSA 16ms và RAII JCI layer.',
         replaces: 'Toàn bộ lớp Kotlin/JNI/MediaCodec không tương thích CMU',
         content: MAZDA_MAIN_RS,
       },
@@ -187,7 +198,7 @@ impl AudioRing {
         label: 'ohu-mazda/src/gst_sink.rs',
         group: 'mazda',
         language: 'rust',
-        summary: 'Pipeline GStreamer VPU cứng i.MX6 (imxvpudec/vpudec) kèm tự restart khi đứt pipe camera lùi.',
+        summary: 'VPU cứng i.MX6 (imxvpudec/vpudec): pipe 256 KiB, bơm lại SPS/PPS bằng IoSlice, tự restart có giới hạn.',
         replaces: 'Giải mã MediaCodec Android',
         content: MAZDA_GST_SINK_RS,
       },
@@ -196,9 +207,18 @@ impl AudioRing {
         label: 'ohu-mazda/src/alsa_sink.rs',
         group: 'mazda',
         language: 'rust',
-        summary: 'Xuất PCM 48kHz stereo qua ALSA aplay (45ms buffer, 0 phụ thuộc header C khi cross-compile).',
+        summary: 'ALSA aplay tinh chỉnh 64ms/16ms/32ms prefill khớp nhịp 60fps, tự restart có cooldown và tùy biến env.',
         replaces: 'AudioTrack / AAudio Android',
         content: MAZDA_ALSA_SINK_RS,
+      },
+      {
+        path: 'crates/ohu-mazda/src/jci_layer.rs',
+        label: 'ohu-mazda/src/jci_layer.rs',
+        group: 'mazda',
+        language: 'rust',
+        summary: 'Chẩn đoán fb0/fb1 + tiến trình JCI, điều khiển alpha/colorkey i.MX6 (mxcfb) và tự khôi phục trong Drop.',
+        replaces: 'Xử lý SurfaceView/Window layer trên Android',
+        content: MAZDA_JCI_LAYER_RS,
       },
       {
         path: 'crates/ohu-mazda/src/input_evdev.rs',

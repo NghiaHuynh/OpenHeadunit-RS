@@ -92,6 +92,23 @@ impl AudioRing {
         read
     }
 
+    pub fn occupied_len(&self) -> usize {
+        self.consumer.occupied_len()
+    }
+
+    pub fn is_primed(&self) -> bool {
+        self.primed
+    }
+
+    /// Đọc đúng đủ 1 period PCM (không chèn byte 0 giả khi chưa đủ mẫu),
+    /// giúp ALSA aplay nhận luồng nhịp đều và tránh tiếng click/lẹt xẹt.
+    pub fn pop_exact(&mut self, out: &mut [u8]) -> usize {
+        if !self.primed || self.consumer.occupied_len() < out.len() {
+            return 0;
+        }
+        self.consumer.pop_slice(out)
+    }
+
     pub fn fill_ratio(&self) -> f32 {
         if self.capacity == 0 {
             return 0.0;
